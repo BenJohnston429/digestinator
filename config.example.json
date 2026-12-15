@@ -3,7 +3,8 @@
   "timezone": "Europe/London",
   "models": {
     "classifier": "typesafe/jev-1.14",
-    "classifierFallback": "google/gemini-2.5-flash"
+    "classifierFallback": "anthropic/claude-haiku-5.5",
+    "summariser": "anthropic/claude-haiku-5.5"
   },
   "audit": {
     "windowDays": 30,
@@ -103,5 +104,23 @@
     ],
     "senderMap": [],
     "excludeSenders": []
+  },
+  "digest": {
+    "title": "Digestinator",
+    "subjectPrefix": "Digestinator digest",
+    "categories": {},
+    "excludeLabels": [],
+    "lookbackDays": 7,
+    "maxEmailsPerRun": 200,
+    "charsPerEmail": 1500,
+    "minConfidence": 0.6,
+    "fetchPerSecond": 4,
+    "processedLabel": "Digested",
+    "labelClassified": true,
+    "archive": true,
+    "markAsRead": true,
+    "dryRun": true,
+    "gmailAccount": "",
+    "footer": "That's today's inbox Digestinated. I'll be back"
   }
 }

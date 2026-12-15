@@ -2,18 +2,22 @@
 
 Digestinator is a pair of [n8n](https://n8n.io) workflows that help you take back a Gmail inbox from newsletters.
 
-1. **Subscription audit** (available now). Scans the last 30 days of your mail and emails you a report of every newsletter-style sender: how much each one sends, how much of it you leave unread, what kind of sender it is, and a suggested action. The full list comes as a CSV with each sender's unsubscribe link, so you can tidy up in one sitting.
-2. **Daily digest** (coming next). Rolls the newsletters you keep into one summary email a day, grouped by category, with a link to each original.
+1. **Subscription audit.** Scans the last 30 days of your mail and emails you a report of every newsletter-style sender: how much each one sends, how much of it you leave unread, what kind of sender it is, and a suggested action. The full list comes as a CSV with each sender's unsubscribe link, so you can tidy up in one sitting.
+2. **Daily digest.** Every morning, rolls the newsletters you keep into one email, sorted into **your own Gmail labels**, with a one-line summary of each and a link to the original. Then it files them away: labelled, archived and marked as read.
 
 Everything runs in your own n8n instance, with your own Gmail and OpenRouter accounts. There is no hosted service.
 
-![Example audit email built from dummy data](docs/sample-audit-email.png)
+| Audit report | Daily digest |
+| --- | --- |
+| ![Example audit email built from dummy data](docs/sample-audit-email.png) | ![Example digest email built from dummy data](docs/sample-digest-email.png) |
+
+Both examples use invented senders and data.
 
 ## What it will and won't do
 
 - It **never unsubscribes, deletes or archives anything for you**, and it never opens unsubscribe links. You do the unsubscribing; the report just makes it quick.
 - The **audit changes nothing in your mailbox**. It reads message headers and sends you one email.
-- The **digest** (coming next) will only label, archive and optionally mark as read the newsletters it has rolled up, and only after the digest email has been sent successfully.
+- The **digest** only labels, archives and marks as read the newsletters that appear in the digest it has just sent, and only after Gmail confirms the send. Anything it can't confidently place in one of your categories (receipts, personal mail, odd one-offs) stays in your inbox untouched. Each of these actions can be switched off, and **preview mode** (on by default) sends the digest but changes nothing.
 
 ## How the audit works
 
@@ -34,19 +38,47 @@ flowchart LR
 
 1. **Find newsletters.** A broad Gmail search (`unsubscribe OR category:promotions OR category:updates OR category:social OR category:forums`, excluding your own mail) lists candidate messages. Gmail search can't filter on headers, so the workflow then fetches **headers only** for each message and keeps those with a `List-Unsubscribe` header.
 2. **Group senders** by display name plus domain, so different Substack publications and LinkedIn job alerts versus LinkedIn social stay separate. A merge/split map in Config handles exceptions. It counts **threads, not messages**, so a burst of replies in one thread counts once.
-3. **Classify** each sender's Type (Editorial newsletter, Retail promo, Job alerts, Social, Music or other notifications, Product updates, Marketing, Other) with [Jev](https://openrouter.ai/typesafe/jev-1.14) through OpenRouter's Decisions API, which returns one of your Types plus a confidence score. If Jev can't answer, a fallback model (Gemini 2.5 Flash, with a JSON schema) tries; anything still unknown becomes "Other".
+3. **Classify** each sender's Type (Editorial newsletter, Retail promo, Job alerts, Social, Music or other notifications, Product updates, Marketing, Other) with [Jev](https://openrouter.ai/typesafe/jev-1.14) through OpenRouter's Decisions API, which returns one of your Types plus a confidence score. If Jev can't answer, a fallback model (Claude Haiku 5.5, with a JSON schema) tries; anything still unknown becomes "Other".
 4. **Suggest an action** (Unsubscribe, Switch to digest, Switch to daily, Switch to weekly, Keep, Your call) with plain rules in Config based on Type, volume and unread %. No model is involved, and every suggestion is labelled as one.
 5. **Report.** You get an HTML summary (headline volume, reading time, top 10 senders, impact of each suggestion) and two CSV attachments: **Senders** (one row per sender, with a blank "Your decision" column and the unsubscribe link) and **Notes** (method and caveats for that run).
 
+## How the digest works
+
+```mermaid
+flowchart LR
+    A[07:00 schedule<br/>or Run digest now] --> B[Config]
+    B --> C[Gmail: your labels,<br/>create Digested if missing]
+    C --> D[Gmail: new inbox mail,<br/>not yet digested]
+    D --> E[Headers: keep mail with<br/>List-Unsubscribe]
+    E --> F{Already has one<br/>of your labels?}
+    F -->|yes| H[Keep that category]
+    F -->|no| G[Jev: pick one of your<br/>labels, or None]
+    G -->|None or unsure| X[Left in your inbox]
+    G --> H
+    H --> I[Gmail: body text,<br/>short excerpt]
+    I --> J[Haiku: one-line summary<br/>per email, per category]
+    J --> K[Gmail: send digest to you]
+    K -->|sent, preview off| L[Label, archive,<br/>mark read]
+```
+
+1. **Find new newsletters.** Inbox mail from the last `digest.lookbackDays` days that isn't from you, isn't a Digestinator email and doesn't already carry the processed label (`Digested`). Like the audit, it fetches headers only and keeps mail with a `List-Unsubscribe` header.
+2. **Categorise with your labels.** The categories are the Gmail labels you have already made, so the digest follows however you organise your mail; nothing is built in. Mail that already carries one of your labels (from your own filters, say) keeps it. For the rest, Jev picks one label per sender, judging by the label names, or "None of these". "None", and anything below `digest.minConfidence`, is left in your inbox.
+3. **Summarise.** For each email it takes a plain-text excerpt (up to `digest.charsPerEmail` characters, links stripped) and sends one request per category to the summariser, which writes a one-line summary of what the email actually contains. Email text is passed as data, with instructions to ignore anything inside it.
+4. **Send.** One HTML digest, grouped by category in your label colours. Each subject links to the original message in Gmail. The links are built from Gmail's own message IDs, never from model output, and all email and model text is HTML-escaped.
+5. **Tidy up, only after a successful send.** One Gmail call per category adds the `Digested` label and the category label, removes it from the inbox and marks it read. If the send fails, the run stops and nothing in your mailbox changes; the next run picks the same mail up again.
+
 ## Prerequisites
 
-- **n8n**, self-hosted (Docker, npm or a server) on a recent version. The audit is fine on a laptop. The daily digest will need an always-on machine, because n8n only runs schedules while it is running. n8n Cloud is untested but may work.
+- **n8n**, self-hosted (Docker, npm or a server) on a recent version. The audit is fine on a laptop. The daily digest needs an always-on machine, because n8n only runs schedules while it is running. n8n Cloud is untested but may work.
 - **A Gmail OAuth2 credential in n8n**, backed by your own Google Cloud project and OAuth client (see [Gmail OAuth setup](#gmail-oauth-setup)).
 - **An OpenRouter account and API key**, added to n8n as an *OpenRouter* credential.
+- **For the digest: some Gmail labels.** Every label you have created becomes a digest category, so you need at least one. Labels named for what the mail is about ("Tech", "Recipes", "Local news") work best.
 
-**What the Gmail credential allows.** The credential lets n8n read your mail, apply labels, archive and send mail as you. The audit only reads headers and sends one email to you. The digest will also label and archive. Reports and digests are sent from your own address to yourself.
+**What the Gmail credential allows.** The credential lets n8n read your mail, apply labels, archive and send mail as you. The audit only reads headers and sends one email to you. The digest also reads message bodies, creates one label (`Digested`), and labels and archives the mail it digests. Reports and digests are sent from your own address to yourself.
 
 ## Setup
+
+### Audit
 
 1. **Import the workflow.** In n8n, go to *Workflows > Import from file* and choose [`workflows/digestinator-audit.json`](workflows/digestinator-audit.json).
 2. **Select your credentials.** Credential references do not carry over between n8n instances, so open each of these nodes and pick yours:
@@ -67,7 +99,21 @@ flowchart LR
 
 - **Step 1: run the audit.** Read the email, then open the Senders CSV in a spreadsheet.
 - **Step 2: tidy your subscriptions.** Fill in "Your decision" and use the unsubscribe links yourself. Each link is copied from the sender's own email, so only open it if you trust the sender. Re-run the audit a month later to see the difference.
-- **Step 3: switch on the daily digest.** *Coming next.*
+- **Step 3: switch on the daily digest.** See below.
+
+### Daily digest
+
+1. **Import the workflow** from [`workflows/digestinator-digest.json`](workflows/digestinator-digest.json).
+2. **Select your credentials** on these nodes:
+   - Gmail OAuth2: *Get Gmail profile*, *Get labels*, *Create processed label*, *List new inbox mail*, *Get message headers*, *Get message body*, *Send digest*, *Label, archive and mark read*
+   - OpenRouter: *Classify category (Jev)*, *Summarise category*
+3. **Check your labels** (optional). By default every label you created is a category. If some labels aren't about newsletters ("Receipts", "Family", "Taxes"), list them in `digest.excludeLabels` so newsletters are never filed there. To use only some labels, or to tell the classifier more about a label than its name says, list them in `digest.categories` instead (see [Config reference](#config-reference)).
+4. **Preview.** Click *Run digest now*. With `digest.dryRun` at its default of `true`, you get a digest with a "Preview mode" banner and nothing in your mailbox changes. Check the categories and summaries; run it as often as you like.
+5. **Go live.** Set `digest.dryRun` to `false` and run it once more: this time the digested mail is labelled, archived and marked read. Then **publish** the workflow to switch on the daily schedule (07:00 in the workflow's time zone; change it on the *Every day at 07:00* node).
+
+A run takes a couple of minutes for 100 or so emails. It also pauses for 30 seconds before sending, so Gmail's per-minute quota can recover after reading the messages.
+
+If you also use Gmail on your phone, you may want to turn off notifications for the `Digested` label, or for the categories, so that filing doesn't ping you.
 
 ## Config reference
 
@@ -78,7 +124,8 @@ Everything personal or tunable lives in the **Config** node (a JSON object). [`c
 | `recipientEmail` | `""` | Where the report goes. Empty means the connected Gmail address. |
 | `timezone` | `Europe/London` | Time zone for dates in the report. |
 | `models.classifier` | `typesafe/jev-1.14` | OpenRouter Decisions model that picks each sender's Type. |
-| `models.classifierFallback` | `google/gemini-2.5-flash` | Chat model used when the classifier gives no valid answer. |
+| `models.classifierFallback` | `anthropic/claude-haiku-5.5` | Audit: chat model used when the classifier gives no valid answer. |
+| `models.summariser` | `anthropic/claude-haiku-5.5` | Digest: chat model that writes the one-line summaries. Needs `response_format` (JSON schema) support. |
 | `audit.windowDays` | `30` | How far back to scan. |
 | `audit.query` | see file | Gmail search used as a broad pre-filter. Widen it to catch Primary-tab newsletters that never say "unsubscribe". |
 | `audit.resultCap` | `5000` | Hard cap on messages scanned. If hit, counts show as `N+` and the Notes say so. |
@@ -94,18 +141,41 @@ Everything personal or tunable lives in the **Config** node (a JSON object). [`c
 | `audit.senderMap` | `[]` | Merge or split senders: `{ "match": "<regex on 'Name <address>'>", "as": "Group name" }`. |
 | `audit.excludeSenders` | `[]` | Senders to leave out entirely, such as your own website's notifications: regexes on `Name <address>`, e.g. `"^My Website\\b"` or `"@notifications\\.example\\.com>$"`. The Notes CSV says how many messages were left out. |
 
-The digest's Config keys (categories, delivery mode, `mark_as_read`, footer sign-off) will be added with the digest, using the same Config shape. Its categories will be your existing Gmail labels: newsletters you have already labelled keep that label, and the classifier only chooses from your label set for the rest.
+Each workflow's Config holds only the keys it reads: the audit has no `digest` section, and the digest uses just `audit.reportSubjectPrefix` (so audit reports are never digested) and `audit.excludeSenders` (so excluded senders stay excluded). [`config.example.json`](config.example.json) shows the full shared shape.
+
+**Digest keys**
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `digest.title` | `Digestinator` | Heading of the digest email. |
+| `digest.subjectPrefix` | `Digestinator digest` | Subject prefix. Also excluded from the search so digests are never digested. |
+| `digest.categories` | `{}` | Empty: use every label you created, in alphabetical order. Or list label names to use only those, in that order: an array (`["Tech", "Recipes"]`) or an object with a description the classifier sees (`{ "Tech": "Software, gadgets and developer news" }`). Names match case-insensitively; nested labels use the full name, e.g. `Newsletters/Tech`. |
+| `digest.excludeLabels` | `[]` | Labels never used as categories, such as `"Receipts"` or `"Family"`. The processed label is always excluded. |
+| `digest.lookbackDays` | `7` | How far back to look for inbox mail not yet digested. |
+| `digest.maxEmailsPerRun` | `200` | Cap per run; anything over it is picked up by the next run. |
+| `digest.charsPerEmail` | `1500` | Length of the text excerpt sent to the summariser. |
+| `digest.minConfidence` | `0.6` | Jev answers below this confidence are treated as "None" and the mail stays in the inbox. |
+| `digest.fetchPerSecond` | `4` | Gmail reads a second, as for the audit. |
+| `digest.processedLabel` | `Digested` | Label added to everything digested; created if missing. Mail with it is never digested again. |
+| `digest.labelClassified` | `true` | Also add the category label to mail the classifier placed. |
+| `digest.archive` | `true` | Remove digested mail from the inbox. |
+| `digest.markAsRead` | `true` | Mark digested mail as read. |
+| `digest.dryRun` | `true` | Preview mode: send the digest but change nothing in the mailbox. |
+| `digest.gmailAccount` | `""` | Account used in the "open in Gmail" links. Empty means the connected address; set it if links open the wrong account in a browser signed in to several. |
+| `digest.footer` | `That's today's inbox Digestinated. I'll be back` | Sign-off line. |
 
 ## Privacy
 
 - Gmail data is processed in **your** n8n instance. Nothing goes to the author.
-- For classification, OpenRouter (and the provider it routes to) receives each sender's **display name, domain and up to 3 recent subject lines**. No message bodies, no addresses of yours, no unsubscribe links.
+- **Audit:** for classification, OpenRouter (and the provider it routes to) receives each sender's **display name, domain and up to 3 recent subject lines**. No message bodies, no addresses of yours, no unsubscribe links.
+- **Digest:** the classifier gets the same sender details, and the summariser receives each digested email's **sender name, subject and a plain-text excerpt of up to `digest.charsPerEmail` characters** (1,500 by default), with links removed. Lower the limit to send less. Mail that isn't a newsletter (no `List-Unsubscribe` header) is never sent anywhere.
 - The CSV contains unsubscribe links, which often include a token that identifies you. Don't share real reports or screenshots of them. Everything in this repo uses dummy data.
 - Full policy: [PRIVACY.md](PRIVACY.md).
 
 ## Cost
 
 - **Jev:** about $0.00002 per sender at current OpenRouter pricing, so a 300-sender audit costs under a penny. The figure is an estimate; check your OpenRouter activity page for actual spend.
+- **Digest:** Jev only runs for senders without a category label, and the summaries use Claude Haiku 5.5 ($0.10 per million input tokens, $0.50 per million output at current OpenRouter pricing). At the default 1,500-character excerpts, 50 newsletters a day comes to well under a penny a day.
 - **Gmail API:** free within Google's quotas. The workflow fetches headers one at a time at `audit.fetchPerSecond` (4 a second, about a fifth of Gmail's per-user quota). Any fetch Gmail still throttles is retried once after a one-minute pause; anything that fails twice is counted and flagged in the report.
 
 ## Design decisions
@@ -113,14 +183,18 @@ The digest's Config keys (categories, delivery mode, `mark_as_read`, footer sign
 - **Headers only, via the Gmail API.** n8n's Gmail node returns either no `List-Unsubscribe` header (simple mode) or full message bodies (raw mode). An HTTP Request node calling `users.messages.get?format=metadata`, with the same Gmail credential, gets exactly the five headers needed and keeps memory low.
 - **Untrusted input is treated as data.** Sender names and subjects are escaped in HTML. In the CSV, any cell that starts with `=`, `+`, `-` or `@` gets a leading `'` so spreadsheets don't treat it as a formula. Unsubscribe links keep only `https://` and `mailto:` (no `http://` or other schemes), have control characters and angle brackets stripped, and are never fetched. Model output is accepted only if it matches a Type in Config.
 - **Rules, not a model, for suggestions.** The suggestions are deterministic and editable, so you can see exactly why a sender got its label.
-- **One Config node per workflow, no shared sub-workflow.** Workflow IDs change on import, which would break forks. The digest will carry an identical Config node.
+- **One Config node per workflow, no shared sub-workflow.** Workflow IDs change on import, which would break forks. Both Config nodes follow the same shape, so settings shared by both (time zone, models, excluded senders) can be copied across.
+- **Send first, tidy second.** The digest never archives or marks anything as read until Gmail has accepted the digest email, and it only touches the messages that appear in it.
+- **The models never see message IDs.** Each email is given a short reference (`e1`, `e2`) for the summariser; summaries are matched back by reference, and only known references are accepted. Links are built from Gmail's IDs in the workflow's own data.
 - **CSV, not XLSX.** n8n's spreadsheet export writes plain values without formulas or styling, so the workflow computes every total itself and ships a CSV that opens anywhere.
 
 ## Caveats
 
 - The audit shows senders who **emailed you in the window**, not a complete subscription list. A monthly sender can be missed in a short window.
-- **Unread isn't ignored.** Gmail has no open tracking and filters can mark mail read. Once the digest is running with `mark_as_read` on, re-runs will show its senders near 0% unread, so audit first.
+- **Unread isn't ignored.** Gmail has no open tracking and filters can mark mail read. Once the digest is running with `digest.markAsRead` on, re-runs will show its senders near 0% unread, so audit first.
 - Newsletters that match none of the pre-filter terms are missed. Widen `audit.query` if your Primary tab gets them.
+- The digest only looks at the **inbox**. Mail your own filters skip the inbox for is never digested, which is usually what you want.
+- Summaries are written by a language model from a short excerpt. They can be wrong or miss the point; the link to the original is always there.
 
 ## Gmail OAuth setup
 
@@ -158,6 +232,11 @@ Environment=GENERIC_TIMEZONE=Europe/London
 - **The run stops partway on a long scan:** check `EXECUTIONS_TIMEOUT` (see [Environment variables](#environment-variables)).
 - **A sender you expected is missing:** it may not send a `List-Unsubscribe` header, or may not match `audit.query`.
 - **Two senders you think of as one (or the reverse):** add a `senderMap` rule.
+- **Digest: "No Gmail labels to use as categories":** create at least one label in Gmail. **"None of the labels in digest.categories exist in Gmail":** the names you listed must match your labels (case doesn't matter; nested labels use their full name, e.g. `Newsletters/Tech`), or empty `digest.categories` to use them all.
+- **Digest: newsletters filed under an unsuitable label:** add that label to `digest.excludeLabels`, or give your labels descriptions in `digest.categories`.
+- **Digest: a run failed at *Send digest* with a 403 quota error:** Gmail's per-minute quota ran out after reading the messages. Nothing was changed, and the next run retries. If it keeps happening, lower `digest.fetchPerSecond` or `digest.maxEmailsPerRun`.
+- **Digest: the same newsletter keeps coming back:** preview mode is still on (`digest.dryRun`), or `digest.archive` is off and nothing marks it processed. Check for the `Digested` label on the message.
+- **Digest: too much stays in the inbox:** lower `digest.minConfidence`, use clearer label names, or add descriptions in `digest.categories`. Senders Jev keeps missing can be handled with a Gmail filter that applies the category label; the digest trusts existing labels.
 - **No report arrived:** check the n8n execution. The report comes from your own address, so look in *Sent* or *All Mail* if a filter moved it.
 
 ## Licence

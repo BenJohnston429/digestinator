@@ -18,7 +18,7 @@ Digestinator runs entirely inside **your own** n8n instance. I do not operate a 
 When you connect your Google account, you grant your own n8n instance access to Gmail. Depending on the workflow, Digestinator can:
 
 - Read message headers and content (sender, subject, date, `List-Unsubscribe` header, body) to identify bulk senders and newsletters.
-- Apply labels, archive messages and optionally mark them as read (digest workflow only, after a confirmed send).
+- Create one label (`Digested`), and apply labels, archive messages and optionally mark them as read (digest workflow only, after a confirmed send, and only for the messages in that digest).
 - Send an email from your own account to yourself (the audit report and the digest).
 
 Digestinator never unsubscribes you from anything, never deletes messages, and never visits unsubscribe links on your behalf.
@@ -26,7 +26,7 @@ Digestinator never unsubscribes you from anything, never deletes messages, and n
 ## Where the data goes
 
 - **Your n8n instance:** processing happens here. OAuth tokens are stored in your n8n credential store.
-- **OpenRouter and the model providers it routes to:** if you enable classification or summaries, email subject lines and text excerpts are sent to the models you configure through your own OpenRouter account. Their privacy terms apply to that data.
+- **OpenRouter and the model providers it routes to:** the models you configure receive data through your own OpenRouter account, and their privacy terms apply to it. The audit sends each sender's display name, domain and up to 3 recent subject lines. The digest sends the same for senders it needs to classify, plus each digested email's sender name, subject and a plain-text excerpt of its body (1,500 characters by default, set by `digest.charsPerEmail`, with links removed).
 - **Nowhere else.** No data is sent to the author or to any analytics service.
 
 ## Google API Services User Data Policy
