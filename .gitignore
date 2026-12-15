@@ -1,0 +1,20 @@
+# Secrets and credentials: never commit these
+client_secret*.json
+*.apps.googleusercontent.com.json
+.env
+*.pem
+*.key
+
+# Real inbox data: reports, raw exports and the reference spreadsheet
+*.xlsx
+*.csv
+!docs/sample-*.csv
+exports/
+raw/
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

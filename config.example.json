@@ -1,0 +1,107 @@
+{
+  "recipientEmail": "",
+  "timezone": "Europe/London",
+  "models": {
+    "classifier": "typesafe/jev-1.14",
+    "classifierFallback": "google/gemini-2.5-flash"
+  },
+  "audit": {
+    "windowDays": 30,
+    "query": "(unsubscribe OR category:promotions OR category:updates OR category:social OR category:forums)",
+    "resultCap": 5000,
+    "fetchPerSecond": 4,
+    "sendStartNotice": true,
+    "topN": 0,
+    "topInEmail": 10,
+    "readingMinutesPerEmail": 2,
+    "reportSubjectPrefix": "Digestinator audit",
+    "outputFormat": "csv",
+    "types": {
+      "Editorial newsletter": "Written content: news, analysis, essays, a publication or an author's newsletter",
+      "Retail promo": "A shop or brand sending sales, discounts and product promotions",
+      "Job alerts": "Job listings or recruiter alerts",
+      "Social": "Social networks, communities, local groups, forums, people or pages you follow",
+      "Music or other notifications": "Automated activity notifications such as new releases, follows, likes or app activity",
+      "Product updates": "A service you use announcing features, account changes or policy updates",
+      "Marketing": "Business or service marketing: webinars, events, upsells, trials",
+      "Other": "None of the above"
+    },
+    "recommendations": [
+      "Unsubscribe",
+      "Switch to digest",
+      "Switch to daily",
+      "Switch to weekly",
+      "Keep",
+      "Your call"
+    ],
+    "recommendationRules": [
+      {
+        "type": "Retail promo",
+        "recommendation": "Unsubscribe",
+        "why": "Retail promotions"
+      },
+      {
+        "type": "Marketing",
+        "recommendation": "Unsubscribe",
+        "why": "Marketing mail"
+      },
+      {
+        "type": "Job alerts",
+        "minPerDay": 2,
+        "recommendation": "Switch to daily",
+        "why": "Very high-volume job alerts"
+      },
+      {
+        "type": "Job alerts",
+        "recommendation": "Switch to weekly",
+        "why": "Job alerts"
+      },
+      {
+        "type": "Music or other notifications",
+        "minPerDay": 1,
+        "recommendation": "Switch to digest",
+        "why": "High-volume notifications: use the sender's own digest setting"
+      },
+      {
+        "type": "Music or other notifications",
+        "recommendation": "Your call",
+        "why": "Notifications"
+      },
+      {
+        "type": "Social",
+        "minUnreadPct": 50,
+        "recommendation": "Unsubscribe",
+        "why": "Social mail, mostly unread"
+      },
+      {
+        "type": "Social",
+        "recommendation": "Your call",
+        "why": "Social mail"
+      },
+      {
+        "type": "Editorial newsletter",
+        "maxUnreadPct": 50,
+        "recommendation": "Keep",
+        "why": "A newsletter you read"
+      },
+      {
+        "type": "Editorial newsletter",
+        "recommendation": "Your call",
+        "why": "A newsletter, mostly unread"
+      },
+      {
+        "type": "Product updates",
+        "minUnreadPct": 80,
+        "recommendation": "Unsubscribe",
+        "why": "Product updates you don't open"
+      },
+      {
+        "type": "*",
+        "recommendation": "Your call",
+        "why": "No rule matched"
+      }
+    ],
+    "senderMap": [],
+    "excludeSenders": []
+  }
+}

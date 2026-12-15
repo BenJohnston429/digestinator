@@ -1,0 +1,165 @@
+# Digestinator: a self-hosted daily newsletter digest for Gmail, built on n8n and OpenRouter
+
+Digestinator is a pair of [n8n](https://n8n.io) workflows that help you take back a Gmail inbox from newsletters.
+
+1. **Subscription audit** (available now). Scans the last 30 days of your mail and emails you a report of every newsletter-style sender: how much each one sends, how much of it you leave unread, what kind of sender it is, and a suggested action. The full list comes as a CSV with each sender's unsubscribe link, so you can tidy up in one sitting.
+2. **Daily digest** (coming next). Rolls the newsletters you keep into one summary email a day, grouped by category, with a link to each original.
+
+Everything runs in your own n8n instance, with your own Gmail and OpenRouter accounts. There is no hosted service.
+
+![Example audit email built from dummy data](docs/sample-audit-email.png)
+
+## What it will and won't do
+
+- It **never unsubscribes, deletes or archives anything for you**, and it never opens unsubscribe links. You do the unsubscribing; the report just makes it quick.
+- The **audit changes nothing in your mailbox**. It reads message headers and sends you one email.
+- The **digest** (coming next) will only label, archive and optionally mark as read the newsletters it has rolled up, and only after the digest email has been sent successfully.
+
+## How the audit works
+
+```mermaid
+flowchart LR
+    A[Run audit] --> B[Config]
+    B --> C[Gmail: list matching<br/>messages, 30 days]
+    C --> S[Email you: started,<br/>ready in about N minutes]
+    C --> D[Gmail: fetch headers only,<br/>slowly, with one retry]
+    D --> E[Group senders<br/>threads, unread, unsubscribe link]
+    E --> F[Jev via OpenRouter:<br/>sender Type]
+    F -->|no answer| G[Fallback model]
+    F --> H[Rules from Config:<br/>suggested action]
+    G --> H
+    H --> I[CSV + HTML summary]
+    I --> J[Gmail: send report to you]
+```
+
+1. **Find newsletters.** A broad Gmail search (`unsubscribe OR category:promotions OR category:updates OR category:social OR category:forums`, excluding your own mail) lists candidate messages. Gmail search can't filter on headers, so the workflow then fetches **headers only** for each message and keeps those with a `List-Unsubscribe` header.
+2. **Group senders** by display name plus domain, so different Substack publications and LinkedIn job alerts versus LinkedIn social stay separate. A merge/split map in Config handles exceptions. It counts **threads, not messages**, so a burst of replies in one thread counts once.
+3. **Classify** each sender's Type (Editorial newsletter, Retail promo, Job alerts, Social, Music or other notifications, Product updates, Marketing, Other) with [Jev](https://openrouter.ai/typesafe/jev-1.14) through OpenRouter's Decisions API, which returns one of your Types plus a confidence score. If Jev can't answer, a fallback model (Gemini 2.5 Flash, with a JSON schema) tries; anything still unknown becomes "Other".
+4. **Suggest an action** (Unsubscribe, Switch to digest, Switch to daily, Switch to weekly, Keep, Your call) with plain rules in Config based on Type, volume and unread %. No model is involved, and every suggestion is labelled as one.
+5. **Report.** You get an HTML summary (headline volume, reading time, top 10 senders, impact of each suggestion) and two CSV attachments: **Senders** (one row per sender, with a blank "Your decision" column and the unsubscribe link) and **Notes** (method and caveats for that run).
+
+## Prerequisites
+
+- **n8n**, self-hosted (Docker, npm or a server) on a recent version. The audit is fine on a laptop. The daily digest will need an always-on machine, because n8n only runs schedules while it is running. n8n Cloud is untested but may work.
+- **A Gmail OAuth2 credential in n8n**, backed by your own Google Cloud project and OAuth client (see [Gmail OAuth setup](#gmail-oauth-setup)).
+- **An OpenRouter account and API key**, added to n8n as an *OpenRouter* credential.
+
+**What the Gmail credential allows.** The credential lets n8n read your mail, apply labels, archive and send mail as you. The audit only reads headers and sends one email to you. The digest will also label and archive. Reports and digests are sent from your own address to yourself.
+
+## Setup
+
+1. **Import the workflow.** In n8n, go to *Workflows > Import from file* and choose [`workflows/digestinator-audit.json`](workflows/digestinator-audit.json).
+2. **Select your credentials.** Credential references do not carry over between n8n instances, so open each of these nodes and pick yours:
+   - Gmail OAuth2: *Get Gmail profile*, *List matching messages*, *Send start notice*, *Get message headers*, *Retry failed headers*, *Send report*
+   - OpenRouter: *Classify sender (Jev)*, *Classify sender (fallback)*
+3. **Edit Config** (optional). The defaults work. Leave `recipientEmail` empty to send the report to the Gmail account you connected. See [Config reference](#config-reference).
+4. **Run it.** Click *Execute workflow*. The audit reads message headers slowly and steadily (4 a second by default) so Gmail never throttles it, and does the whole scan in one run. Once it has counted the matching messages, it emails you how long it will take and when to expect the report. As a guide:
+
+   | Newsletter-style messages in the window | Time |
+   | --- | --- |
+   | 1,000 | about 5 minutes |
+   | 5,000 | about 22 minutes |
+   | 15,000 | about 1 hour |
+
+   You can close the n8n tab while it runs if n8n itself stays running. Manual runs have no time limit unless you have set `EXECUTIONS_TIMEOUT`; if you have, raise it or set it to `-1`.
+
+### Using it
+
+- **Step 1: run the audit.** Read the email, then open the Senders CSV in a spreadsheet.
+- **Step 2: tidy your subscriptions.** Fill in "Your decision" and use the unsubscribe links yourself. Each link is copied from the sender's own email, so only open it if you trust the sender. Re-run the audit a month later to see the difference.
+- **Step 3: switch on the daily digest.** *Coming next.*
+
+## Config reference
+
+Everything personal or tunable lives in the **Config** node (a JSON object). [`config.example.json`](config.example.json) holds the defaults.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `recipientEmail` | `""` | Where the report goes. Empty means the connected Gmail address. |
+| `timezone` | `Europe/London` | Time zone for dates in the report. |
+| `models.classifier` | `typesafe/jev-1.14` | OpenRouter Decisions model that picks each sender's Type. |
+| `models.classifierFallback` | `google/gemini-2.5-flash` | Chat model used when the classifier gives no valid answer. |
+| `audit.windowDays` | `30` | How far back to scan. |
+| `audit.query` | see file | Gmail search used as a broad pre-filter. Widen it to catch Primary-tab newsletters that never say "unsubscribe". |
+| `audit.resultCap` | `5000` | Hard cap on messages scanned. If hit, counts show as `N+` and the Notes say so. |
+| `audit.fetchPerSecond` | `4` | Header fetches a second, one at a time. Slower is safer: Gmail rate-limits bursts well below its published quota. |
+| `audit.sendStartNotice` | `true` | Email you when the scan starts, with the message count and an estimated finish time. |
+| `audit.topN` | `0` | `0` lists every sender. Set e.g. `50` to list the top 50 and collapse the rest into one "Long tail" row; the long tail is not classified. |
+| `audit.topInEmail` | `10` | Senders shown in the email body. |
+| `audit.readingMinutesPerEmail` | `2` | Used for the "hours of reading a week" estimate. |
+| `audit.reportSubjectPrefix` | `Digestinator audit` | Report subject prefix. Also excluded from the scan so reports never count themselves. |
+| `audit.types` | 8 Types | Sender Types and the description the classifier sees for each. |
+| `audit.recommendations` | 6 actions | Order of rows in the impact table. |
+| `audit.recommendationRules` | see file | First matching rule wins. Each rule has `type` (or `*`) and optional `minPerDay`, `maxPerDay`, `minUnreadPct`, `maxUnreadPct`, plus a `recommendation` and a `why` note. |
+| `audit.senderMap` | `[]` | Merge or split senders: `{ "match": "<regex on 'Name <address>'>", "as": "Group name" }`. |
+| `audit.excludeSenders` | `[]` | Senders to leave out entirely, such as your own website's notifications: regexes on `Name <address>`, e.g. `"^My Website\\b"` or `"@notifications\\.example\\.com>$"`. The Notes CSV says how many messages were left out. |
+
+The digest's Config keys (categories, delivery mode, `mark_as_read`, footer sign-off) will be added with the digest, using the same Config shape. Its categories will be your existing Gmail labels: newsletters you have already labelled keep that label, and the classifier only chooses from your label set for the rest.
+
+## Privacy
+
+- Gmail data is processed in **your** n8n instance. Nothing goes to the author.
+- For classification, OpenRouter (and the provider it routes to) receives each sender's **display name, domain and up to 3 recent subject lines**. No message bodies, no addresses of yours, no unsubscribe links.
+- The CSV contains unsubscribe links, which often include a token that identifies you. Don't share real reports or screenshots of them. Everything in this repo uses dummy data.
+- Full policy: [PRIVACY.md](PRIVACY.md).
+
+## Cost
+
+- **Jev:** about $0.00002 per sender at current OpenRouter pricing, so a 300-sender audit costs under a penny. The figure is an estimate; check your OpenRouter activity page for actual spend.
+- **Gmail API:** free within Google's quotas. The workflow fetches headers one at a time at `audit.fetchPerSecond` (4 a second, about a fifth of Gmail's per-user quota). Any fetch Gmail still throttles is retried once after a one-minute pause; anything that fails twice is counted and flagged in the report.
+
+## Design decisions
+
+- **Headers only, via the Gmail API.** n8n's Gmail node returns either no `List-Unsubscribe` header (simple mode) or full message bodies (raw mode). An HTTP Request node calling `users.messages.get?format=metadata`, with the same Gmail credential, gets exactly the five headers needed and keeps memory low.
+- **Untrusted input is treated as data.** Sender names and subjects are escaped in HTML. In the CSV, any cell that starts with `=`, `+`, `-` or `@` gets a leading `'` so spreadsheets don't treat it as a formula. Unsubscribe links keep only `https://` and `mailto:` (no `http://` or other schemes), have control characters and angle brackets stripped, and are never fetched. Model output is accepted only if it matches a Type in Config.
+- **Rules, not a model, for suggestions.** The suggestions are deterministic and editable, so you can see exactly why a sender got its label.
+- **One Config node per workflow, no shared sub-workflow.** Workflow IDs change on import, which would break forks. The digest will carry an identical Config node.
+- **CSV, not XLSX.** n8n's spreadsheet export writes plain values without formulas or styling, so the workflow computes every total itself and ships a CSV that opens anywhere.
+
+## Caveats
+
+- The audit shows senders who **emailed you in the window**, not a complete subscription list. A monthly sender can be missed in a short window.
+- **Unread isn't ignored.** Gmail has no open tracking and filters can mark mail read. Once the digest is running with `mark_as_read` on, re-runs will show its senders near 0% unread, so audit first.
+- Newsletters that match none of the pre-filter terms are missed. Widen `audit.query` if your Primary tab gets them.
+
+## Gmail OAuth setup
+
+1. Create a Google Cloud project, enable the **Gmail API**, and configure the OAuth consent screen as **External**.
+2. **Set the publishing status to "In production".** In "Testing", refresh tokens expire after about 7 days and the workflow silently stops working each week. An unverified app is fine for personal use: you'll see a "Google hasn't verified this app" warning when you connect, which you can accept for your own project.
+3. Create an **OAuth client ID** (Web application). In n8n, create a *Gmail OAuth2* credential, copy the exact **OAuth Redirect URL** shown on n8n's credential screen, and add it to the client's authorised redirect URIs. It is `http://localhost:5678/rest/oauth2-credential/callback` on a default local install, and an `https://` URL on a server.
+4. Paste the client ID and secret into n8n and sign in. Keep the downloaded client secret file out of any repository.
+
+Don't expose n8n to the public internet without HTTPS. A private network, VPN or a reverse proxy with TLS is safer.
+
+## Environment variables
+
+None are required. On very large inboxes, these n8n settings give Code nodes more room (see [`.env.example`](.env.example)). If you have set `EXECUTIONS_TIMEOUT`, make sure it is longer than the audit's estimated run time, or `-1` for no limit.
+
+```bash
+# Docker
+docker run ... -e N8N_RUNNERS_TASK_TIMEOUT=600 -e N8N_RUNNERS_MAX_OLD_SPACE_SIZE=1024 -e GENERIC_TIMEZONE=Europe/London n8nio/n8n
+
+# npm install (macOS/Linux shell)
+export N8N_RUNNERS_TASK_TIMEOUT=600 N8N_RUNNERS_MAX_OLD_SPACE_SIZE=1024 GENERIC_TIMEZONE=Europe/London
+n8n start
+
+# systemd: add to the [Service] section, then `systemctl daemon-reload && systemctl restart n8n`
+Environment=N8N_RUNNERS_TASK_TIMEOUT=600
+Environment=N8N_RUNNERS_MAX_OLD_SPACE_SIZE=1024
+Environment=GENERIC_TIMEZONE=Europe/London
+```
+
+## Troubleshooting
+
+- **Works for a week, then fails with an auth error:** the OAuth consent screen is still in "Testing". Set it to "In production" and reconnect the credential.
+- **`redirect_uri_mismatch` when connecting Gmail:** the redirect URI in Google Cloud must match the one n8n shows exactly, including `http`/`https` and the port.
+- **Counts end in `+`:** the scan hit `audit.resultCap`. Raise it.
+- **The report says some messages could not be read:** Gmail rate-limited the scan. Lower `audit.fetchPerSecond` (try 2) and don't run two audits, or anything else using the same Google Cloud project, at the same time.
+- **The run stops partway on a long scan:** check `EXECUTIONS_TIMEOUT` (see [Environment variables](#environment-variables)).
+- **A sender you expected is missing:** it may not send a `List-Unsubscribe` header, or may not match `audit.query`.
+- **Two senders you think of as one (or the reverse):** add a `senderMap` rule.
+- **No report arrived:** check the n8n execution. The report comes from your own address, so look in *Sent* or *All Mail* if a filter moved it.
+
+## Licence
+
+[MIT](LICENSE). Publishing and forking workflow JSON is fine. n8n itself is under the [Sustainable Use License](https://docs.n8n.io/sustainable-use-license/), which restricts offering n8n as a commercial hosted service.
