@@ -26,7 +26,7 @@ Digestinator never unsubscribes you from anything, never deletes messages, and n
 ## Where the data goes
 
 - **Your n8n instance:** processing happens here. OAuth tokens are stored in your n8n credential store.
-- **OpenRouter and the model providers it routes to:** the models you configure receive data through your own OpenRouter account, and their privacy terms apply to it. The audit sends each sender's display name, domain and up to 3 recent subject lines. The digest sends the same for senders it needs to classify, plus each digested email's sender name, subject and a plain-text excerpt of its body (1,500 characters by default, set by `digest.charsPerEmail`, with links removed).
+- **OpenRouter and the model providers it routes to:** the models you configure receive data through your own OpenRouter account, and their privacy terms apply to it. The audit sends each sender's display name, domain and up to 3 recent subject lines. The digest sends the same for senders it needs to classify, plus each digested email's sender name, subject and a plain-text excerpt of its body (1,500 characters by default, set by `digest.charsPerEmail`, with links removed). Newsletters in the Other section are listed without a summary by default (`digest.summariseOther`), so their bodies are not sent.
 - **Nowhere else.** No data is sent to the author or to any analytics service.
 
 ## Google API Services User Data Policy

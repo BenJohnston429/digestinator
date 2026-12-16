@@ -56,9 +56,9 @@ flowchart LR
     G -->|label| H
     G -->|other newsletter| O[Other newsletters<br/>section]
     G -->|not a newsletter| X[Left in your inbox,<br/>listed in the digest]
-    O --> I
+    O -->|listed, no summary| K
     H --> I[Gmail: body text,<br/>short excerpt]
-    I --> J[Haiku: one-line summary<br/>per email, per category]
+    I --> J[Haiku: one-line summary<br/>per email, in batches]
     J --> K[Gmail: send digest to you]
     K -->|sent, preview off| L[Label, archive,<br/>mark read]
 ```
@@ -68,7 +68,7 @@ flowchart LR
    - a label it picks with at least `digest.minConfidence` (0.4) is used;
    - otherwise, if the sender is more likely a newsletter than not, it goes in an **Other newsletters** section at the end of the digest (archived and marked processed, but given no category label);
    - anything that looks like a receipt, account notice or personal mail stays in your inbox untouched. The digest lists these at the bottom, by sender, with the reason, so you can see what to add a label or filter for.
-3. **Summarise.** For each email it takes a plain-text excerpt (up to `digest.charsPerEmail` characters, links stripped) and sends one request per category to the summariser, which writes a one-line summary of what the email actually contains. Email text is passed as data, with instructions to ignore anything inside it.
+3. **Summarise.** For each email in your labelled categories it takes a plain-text excerpt (up to `digest.charsPerEmail` characters, links stripped) and sends it to the summariser in batches of up to `digest.summaryBatchSize` emails per category, so even a big section stays within the model's output limit. The summariser writes a one-line summary of what each email actually contains. Email text is passed as data, with instructions to ignore anything inside it. The **Other newsletters** section is not summarised by default (`digest.summariseOther`): it is listed compactly, by sender and linked subject, and those message bodies are never downloaded or sent to OpenRouter. It is the pile you are most likely to unsubscribe from, so it costs nothing and stays short.
 4. **Send.** One HTML digest, grouped by category in your label colours. Each subject links to the original message in Gmail. The links are built from Gmail's own message IDs, never from model output, and all email and model text is HTML-escaped.
 5. **Tidy up, only after a successful send.** One Gmail call per category adds the `Digested` label and the category label, removes it from the inbox and marks it read. If the send fails, the run stops and nothing in your mailbox changes; the next run picks the same mail up again.
 
@@ -157,9 +157,11 @@ Each workflow's Config holds only the keys it reads: the audit has no `digest` s
 | `digest.categories` | `{}` | Empty: use every label you created, in alphabetical order. Or list label names to use only those, in that order: an array (`["Tech", "Recipes"]`) or an object with a description the classifier sees (`{ "Tech": "Software, gadgets and developer news" }`). Names match case-insensitively; nested labels use the full name, e.g. `Newsletters/Tech`. |
 | `digest.excludeLabels` | `[]` | Labels never used as categories, such as `"Receipts"` or `"Family"`. The processed label is always excluded. |
 | `digest.otherSection` | `Other newsletters` | Heading for newsletters that fit none of your labels. Set to `""` to leave them in the inbox instead. |
+| `digest.summariseOther` | `false` | Summarise the Other section too. Off: it is listed by sender and subject only, and its bodies are never fetched or sent to the summariser. |
 | `digest.lookbackDays` | `7` | How far back to look for inbox mail not yet digested. |
 | `digest.maxEmailsPerRun` | `200` | Cap per run; anything over it is picked up by the next run. |
 | `digest.charsPerEmail` | `1500` | Length of the text excerpt sent to the summariser. |
+| `digest.summaryBatchSize` | `15` | Emails per summariser request. Big categories are split into several requests so the reply is never cut off. |
 | `digest.minConfidence` | `0.4` | How sure Jev must be to use one of your labels. Below it, the mail goes to the Other section (or stays in the inbox if it may not be a newsletter). A wrong section is a cheap mistake, so this is set low. |
 | `digest.fetchPerSecond` | `4` | Gmail reads a second, as for the audit. |
 | `digest.processedLabel` | `Digested` | Label added to everything digested; created if missing. Mail with it is never digested again. |
@@ -174,7 +176,7 @@ Each workflow's Config holds only the keys it reads: the audit has no `digest` s
 
 - Gmail data is processed in **your** n8n instance. Nothing goes to the author.
 - **Audit:** for classification, OpenRouter (and the provider it routes to) receives each sender's **display name, domain and up to 3 recent subject lines**. No message bodies, no addresses of yours, no unsubscribe links.
-- **Digest:** the classifier gets the same sender details, and the summariser receives each digested email's **sender name, subject and a plain-text excerpt of up to `digest.charsPerEmail` characters** (1,500 by default), with links removed. Lower the limit to send less. Mail that isn't a newsletter (no `List-Unsubscribe` header) is never sent anywhere.
+- **Digest:** the classifier gets the same sender details, and the summariser receives each digested email's **sender name, subject and a plain-text excerpt of up to `digest.charsPerEmail` characters** (1,500 by default), with links removed. Lower the limit to send less. Emails in the Other section are not summarised by default, so their bodies are never sent. Mail that isn't a newsletter (no `List-Unsubscribe` header) is never sent anywhere.
 - The CSV contains unsubscribe links, which often include a token that identifies you. Don't share real reports or screenshots of them. Everything in this repo uses dummy data.
 - Full policy: [PRIVACY.md](PRIVACY.md).
 
