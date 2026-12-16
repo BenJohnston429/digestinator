@@ -17,7 +17,7 @@ Both examples use invented senders and data.
 
 - It **never unsubscribes, deletes or archives anything for you**, and it never opens unsubscribe links. You do the unsubscribing; the report just makes it quick.
 - The **audit changes nothing in your mailbox**. It reads message headers and sends you one email.
-- The **digest** only labels, archives and marks as read the newsletters that appear in the digest it has just sent, and only after Gmail confirms the send. Anything it can't confidently place in one of your categories (receipts, personal mail, odd one-offs) stays in your inbox untouched. Each of these actions can be switched off, and **preview mode** (on by default) sends the digest but changes nothing.
+- The **digest** only labels, archives and marks as read the newsletters that appear in the digest it has just sent, and only after Gmail confirms the send. Newsletters that fit none of your labels go in an "Other newsletters" section; anything that may not be a newsletter (receipts, account notices, personal mail) stays in your inbox untouched and is listed at the bottom of the digest. Each of these actions can be switched off, and **preview mode** (on by default) sends the digest but changes nothing.
 
 ## How the audit works
 
@@ -52,9 +52,11 @@ flowchart LR
     D --> E[Headers: keep mail with<br/>List-Unsubscribe]
     E --> F{Already has one<br/>of your labels?}
     F -->|yes| H[Keep that category]
-    F -->|no| G[Jev: pick one of your<br/>labels, or None]
-    G -->|None or unsure| X[Left in your inbox]
-    G --> H
+    F -->|no| G[Jev: one of your labels,<br/>Other newsletter or<br/>Not a newsletter]
+    G -->|label| H
+    G -->|other newsletter| O[Other newsletters<br/>section]
+    G -->|not a newsletter| X[Left in your inbox,<br/>listed in the digest]
+    O --> I
     H --> I[Gmail: body text,<br/>short excerpt]
     I --> J[Haiku: one-line summary<br/>per email, per category]
     J --> K[Gmail: send digest to you]
@@ -62,7 +64,10 @@ flowchart LR
 ```
 
 1. **Find new newsletters.** Inbox mail from the last `digest.lookbackDays` days that isn't from you, isn't a Digestinator email and doesn't already carry the processed label (`Digested`). Like the audit, it fetches headers only and keeps mail with a `List-Unsubscribe` header.
-2. **Categorise with your labels.** The categories are the Gmail labels you have already made, so the digest follows however you organise your mail; nothing is built in. Mail that already carries one of your labels (from your own filters, say) keeps it. For the rest, Jev picks one label per sender, judging by the label names, or "None of these". "None", and anything below `digest.minConfidence`, is left in your inbox.
+2. **Categorise with your labels.** The categories are the Gmail labels you have already made, so the digest follows however you organise your mail; nothing is built in. Mail that already carries one of your labels (from your own filters, say) keeps it. For the rest, Jev looks at each sender's name, domain and recent subjects and chooses one of your labels, "Other newsletter" or "Not a newsletter", with a probability for each:
+   - a label it picks with at least `digest.minConfidence` (0.4) is used;
+   - otherwise, if the sender is more likely a newsletter than not, it goes in an **Other newsletters** section at the end of the digest (archived and marked processed, but given no category label);
+   - anything that looks like a receipt, account notice or personal mail stays in your inbox untouched. The digest lists these at the bottom, by sender, with the reason, so you can see what to add a label or filter for.
 3. **Summarise.** For each email it takes a plain-text excerpt (up to `digest.charsPerEmail` characters, links stripped) and sends one request per category to the summariser, which writes a one-line summary of what the email actually contains. Email text is passed as data, with instructions to ignore anything inside it.
 4. **Send.** One HTML digest, grouped by category in your label colours. Each subject links to the original message in Gmail. The links are built from Gmail's own message IDs, never from model output, and all email and model text is HTML-escaped.
 5. **Tidy up, only after a successful send.** One Gmail call per category adds the `Digested` label and the category label, removes it from the inbox and marks it read. If the send fails, the run stops and nothing in your mailbox changes; the next run picks the same mail up again.
@@ -151,10 +156,11 @@ Each workflow's Config holds only the keys it reads: the audit has no `digest` s
 | `digest.subjectPrefix` | `Digestinator digest` | Subject prefix. Also excluded from the search so digests are never digested. |
 | `digest.categories` | `{}` | Empty: use every label you created, in alphabetical order. Or list label names to use only those, in that order: an array (`["Tech", "Recipes"]`) or an object with a description the classifier sees (`{ "Tech": "Software, gadgets and developer news" }`). Names match case-insensitively; nested labels use the full name, e.g. `Newsletters/Tech`. |
 | `digest.excludeLabels` | `[]` | Labels never used as categories, such as `"Receipts"` or `"Family"`. The processed label is always excluded. |
+| `digest.otherSection` | `Other newsletters` | Heading for newsletters that fit none of your labels. Set to `""` to leave them in the inbox instead. |
 | `digest.lookbackDays` | `7` | How far back to look for inbox mail not yet digested. |
 | `digest.maxEmailsPerRun` | `200` | Cap per run; anything over it is picked up by the next run. |
 | `digest.charsPerEmail` | `1500` | Length of the text excerpt sent to the summariser. |
-| `digest.minConfidence` | `0.6` | Jev answers below this confidence are treated as "None" and the mail stays in the inbox. |
+| `digest.minConfidence` | `0.4` | How sure Jev must be to use one of your labels. Below it, the mail goes to the Other section (or stays in the inbox if it may not be a newsletter). A wrong section is a cheap mistake, so this is set low. |
 | `digest.fetchPerSecond` | `4` | Gmail reads a second, as for the audit. |
 | `digest.processedLabel` | `Digested` | Label added to everything digested; created if missing. Mail with it is never digested again. |
 | `digest.labelClassified` | `true` | Also add the category label to mail the classifier placed. |
@@ -236,7 +242,8 @@ Environment=GENERIC_TIMEZONE=Europe/London
 - **Digest: newsletters filed under an unsuitable label:** add that label to `digest.excludeLabels`, or give your labels descriptions in `digest.categories`.
 - **Digest: a run failed at *Send digest* with a 403 quota error:** Gmail's per-minute quota ran out after reading the messages. Nothing was changed, and the next run retries. If it keeps happening, lower `digest.fetchPerSecond` or `digest.maxEmailsPerRun`.
 - **Digest: the same newsletter keeps coming back:** preview mode is still on (`digest.dryRun`), or `digest.archive` is off and nothing marks it processed. Check for the `Digested` label on the message.
-- **Digest: too much stays in the inbox:** lower `digest.minConfidence`, use clearer label names, or add descriptions in `digest.categories`. Senders Jev keeps missing can be handled with a Gmail filter that applies the category label; the digest trusts existing labels.
+- **Digest: too much lands in Other newsletters:** use clearer label names, add descriptions in `digest.categories`, or create a label for the kind of mail that keeps landing there.
+- **Digest: a sender keeps being left in the inbox:** check the "Left in your inbox" list at the bottom of the digest. If it is a newsletter you want digested, a Gmail filter that applies one of your labels fixes it for good: the digest always trusts an existing label. Senders Jev keeps missing can be handled with a Gmail filter that applies the category label; the digest trusts existing labels.
 - **No report arrived:** check the n8n execution. The report comes from your own address, so look in *Sent* or *All Mail* if a filter moved it.
 
 ## Licence
