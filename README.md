@@ -2,7 +2,7 @@
 
 Digestinator is a pair of [n8n](https://n8n.io) workflows that help you take back a Gmail inbox from newsletters.
 
-1. **Subscription audit.** Scans the last 30 days of your mail and emails you a report of every newsletter-style sender: how much each one sends, how much of it you leave unread, what kind of sender it is, and a suggested action. The full list comes as a CSV with each sender's unsubscribe link, so you can tidy up in one sitting.
+1. **Subscription audit.** Scans the last 30 days of your mail and emails you a report of every newsletter-style sender: how much each one sends, how much of it you leave unread, what kind of sender it is, and a suggested action. The full list comes as a CSV with each sender's unsubscribe link, so you can tidy up in one sitting. If your inbox is out of control, the report says so, in a friendly way.
 2. **Daily digest.** Every morning, rolls the newsletters you keep into one email, sorted into **your own Gmail labels**, with a one-line summary of each and a link that opens the original on any device, phone included. Then it files them away: labelled, archived and marked as read.
 
 Everything runs in your own n8n instance, with your own Gmail and OpenRouter accounts. There is no hosted service.
@@ -159,6 +159,7 @@ Everything personal or tunable lives in the **Config** node (a JSON object). [`c
 | `audit.topN` | `0` | `0` lists every sender. Set e.g. `50` to list the top 50 and collapse the rest into one "Long tail" row; the long tail is not classified. |
 | `audit.topInEmail` | `10` | Senders shown in the email body. |
 | `audit.readingMinutesPerEmail` | `2` | Used for the "hours of reading a week" estimate. |
+| `audit.roast` | `true` | Adds a short, friendly roast under the headline when the numbers are high (100+ senders, hours of reading a day, mostly unread), and "You are never going to read all this" to the subject when it's bad. A tidy inbox gets a compliment instead. Set `false` for a plain report. The lines come from fixed rules on the counts, not from a model. |
 | `audit.reportSubjectPrefix` | `Digestinator audit` | Report subject prefix. Also excluded from the scan so reports never count themselves. |
 | `audit.types` | 8 Types | Sender Types and the description the classifier sees for each. |
 | `audit.recommendations` | 6 actions | Order of rows in the impact table. |
