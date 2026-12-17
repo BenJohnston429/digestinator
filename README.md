@@ -3,7 +3,7 @@
 Digestinator is a pair of [n8n](https://n8n.io) workflows that help you take back a Gmail inbox from newsletters.
 
 1. **Subscription audit.** Scans the last 30 days of your mail and emails you a report of every newsletter-style sender: how much each one sends, how much of it you leave unread, what kind of sender it is, and a suggested action. The full list comes as a CSV with each sender's unsubscribe link, so you can tidy up in one sitting.
-2. **Daily digest.** Every morning, rolls the newsletters you keep into one email, sorted into **your own Gmail labels**, with a one-line summary of each and a link to the original. Then it files them away: labelled, archived and marked as read.
+2. **Daily digest.** Every morning, rolls the newsletters you keep into one email, sorted into **your own Gmail labels**, with a one-line summary of each and a link that opens the original on any device, phone included. Then it files them away: labelled, archived and marked as read.
 
 Everything runs in your own n8n instance, with your own Gmail and OpenRouter accounts. There is no hosted service.
 
@@ -76,7 +76,8 @@ flowchart LR
 
 ## Prerequisites
 
-- **n8n**, self-hosted (Docker, npm or a server) on a recent version. The audit is fine on a laptop. The daily digest needs an always-on machine, because n8n only runs schedules while it is running. n8n Cloud is untested but may work.
+- **n8n**, self-hosted (Docker, npm or a server) on a recent version. The audit is fine on a laptop. The daily digest needs an always-on machine, because n8n only runs schedules while it is running. n8n Cloud is untested but may work. The digest uses n8n **data tables**, so use a version that has them.
+- **For read links on your phone:** your n8n reachable over HTTPS from the phone (see [Read links](#read-links-opening-emails-on-your-phone)). Without that, the digest still works, with Gmail links.
 - **A Gmail OAuth2 credential in n8n**, backed by your own Google Cloud project and OAuth client (see [Gmail OAuth setup](#gmail-oauth-setup)).
 - **An OpenRouter account and API key**, added to n8n as an *OpenRouter* credential.
 - **For the digest: some Gmail labels.** Every label you have created becomes a digest category, so you need at least one. Labels named for what the mail is about ("Tech", "Recipes", "Local news") work best.
@@ -225,6 +226,7 @@ Each workflow's Config holds only the keys it reads: the audit has no `digest` s
 - **Unread isn't ignored.** Gmail has no open tracking and filters can mark mail read. Once the digest is running with `digest.markAsRead` on, re-runs will show its senders near 0% unread, so audit first.
 - Newsletters that match none of the pre-filter terms are missed. Widen `audit.query` if your Primary tab gets them.
 - The digest only looks at the **inbox**. Mail your own filters skip the inbox for is never digested, which is usually what you want.
+- Read links are tested on Android (Gmail app and Chrome). They are plain web pages, so iPhone and other mail apps should work the same way.
 - Summaries are written by a language model from a short excerpt. They can be wrong or miss the point; the link to the original is always there.
 
 ## Gmail OAuth setup
