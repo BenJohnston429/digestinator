@@ -124,6 +124,9 @@
     "markAsRead": true,
     "dryRun": true,
     "gmailAccount": 0,
+    "readLinks": true,
+    "readLinkDays": 30,
+    "readLinkUrl": "",
     "footer": "That's today's inbox Digestinated. I'll be back"
   }
 }

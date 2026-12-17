@@ -18,6 +18,7 @@ Both examples use invented senders and data.
 - It **never unsubscribes, deletes or archives anything for you**, and it never opens unsubscribe links. You do the unsubscribing; the report just makes it quick.
 - The **audit changes nothing in your mailbox**. It reads message headers and sends you one email.
 - The **digest** only labels, archives and marks as read the newsletters that appear in the digest it has just sent, and only after Gmail confirms the send. Newsletters that fit none of your labels go in an "Other newsletters" section; anything that may not be a newsletter (receipts, account notices, personal mail) stays in your inbox untouched and is listed at the bottom of the digest. Each of these actions can be switched off, and **preview mode** (on by default) sends the digest but changes nothing.
+- Each subject in the digest is a **read link** that opens that one email in any browser, phone included, through a small page your own n8n serves. Gmail has no link that opens a specific email on a phone, so this is how the digest stays usable there. See [Read links](#read-links-opening-emails-on-your-phone).
 
 ## How the audit works
 
@@ -59,7 +60,8 @@ flowchart LR
     O -->|listed, no summary| K
     H --> I[Gmail: body text,<br/>short excerpt]
     I --> J[Haiku: one-line summary<br/>per email, in batches]
-    J --> K[Gmail: send digest to you]
+    J --> R[Read links:<br/>random token per email]
+    R --> K[Gmail: send digest to you]
     K -->|sent, preview off| L[Label, archive,<br/>mark read]
 ```
 
@@ -69,7 +71,7 @@ flowchart LR
    - otherwise, if the sender is more likely a newsletter than not, it goes in an **Other newsletters** section at the end of the digest (archived and marked processed, but given no category label);
    - anything that looks like a receipt, account notice or personal mail stays in your inbox untouched. The digest lists these at the bottom, by sender, with the reason, so you can see what to add a label or filter for.
 3. **Summarise.** For each email in your labelled categories it takes a plain-text excerpt (up to `digest.charsPerEmail` characters, links stripped) and sends it to the summariser in batches of up to `digest.summaryBatchSize` emails per category, so even a big section stays within the model's output limit. The summariser writes a one-line summary of what each email actually contains. Email text is passed as data, with instructions to ignore anything inside it. The **Other newsletters** section is not summarised by default (`digest.summariseOther`): it is listed compactly, by sender and linked subject, and those message bodies are never downloaded or sent to OpenRouter. It is the pile you are most likely to unsubscribe from, so it costs nothing and stays short.
-4. **Send.** One HTML digest, grouped by category in your label colours. Each subject links to the original message in Gmail. The links are built from Gmail's own message IDs, never from model output, and all email and model text is HTML-escaped.
+4. **Send.** One HTML digest, grouped by category in your label colours. Each subject is a read link that opens the email on any device, with a small "Gmail" link beside it for desktop. Links are built from the workflow's own data (Gmail message IDs and random tokens), never from model output, and all email and model text is HTML-escaped.
 5. **Tidy up, only after a successful send.** One Gmail call per category adds the `Digested` label and the category label, removes it from the inbox and marks it read. If the send fails, the run stops and nothing in your mailbox changes; the next run picks the same mail up again.
 
 ## Prerequisites
@@ -110,15 +112,32 @@ flowchart LR
 
 1. **Import the workflow** from [`workflows/digestinator-digest.json`](workflows/digestinator-digest.json).
 2. **Select your credentials** on these nodes:
-   - Gmail OAuth2: *Get Gmail profile*, *Get labels*, *Create processed label*, *List new inbox mail*, *Get message headers*, *Get message body*, *Send digest*, *Label, archive and mark read*
+   - Gmail OAuth2: *Get Gmail profile*, *Get labels*, *Create processed label*, *List new inbox mail*, *Get message headers*, *Get message body*, *Send digest*, *Label, archive and mark read*, *Get email*
    - OpenRouter: *Classify category (Jev)*, *Summarise category*
 3. **Check your labels** (optional). By default every label you created is a category. If some labels aren't about newsletters ("Receipts", "Family", "Taxes"), list them in `digest.excludeLabels` so newsletters are never filed there. To use only some labels, or to tell the classifier more about a label than its name says, list them in `digest.categories` instead (see [Config reference](#config-reference)).
-4. **Preview.** Click *Run digest now*. With `digest.dryRun` at its default of `true`, you get a digest with a "Preview mode" banner and nothing in your mailbox changes. Check the categories and summaries; run it as often as you like.
-5. **Go live.** Set `digest.dryRun` to `false` and run it once more: this time the digested mail is labelled, archived and marked read. Then **publish** the workflow to switch on the daily schedule (07:00 in the workflow's time zone; change it on the *Every day at 07:00* node).
+4. **Publish.** Publish the workflow now, with preview mode still on, so the *Read link* webhook is live and the links in your preview digest work. The 07:00 schedule also starts, but in preview mode it changes nothing.
+5. **Preview.** Click *Run digest now*. With `digest.dryRun` at its default of `true`, you get a digest with a "Preview mode" banner and nothing in your mailbox changes. Check the categories and summaries; run it as often as you like.
+6. **Go live.** Set `digest.dryRun` to `false`, save and **publish** again. The next run, at 07:00 in the workflow's time zone (change it on the *Every day at 07:00* node), or *Run digest now*, labels, archives and marks the digested mail read.
 
 A run takes a couple of minutes for 100 or so emails. It also pauses for 30 seconds before sending, so Gmail's per-minute quota can recover after reading the messages.
 
 If you also use Gmail on your phone, you may want to turn off notifications for the `Digested` label, or for the categories, so that filing doesn't ping you.
+
+## Read links: opening emails on your phone
+
+Gmail has no supported link that opens one specific email on a phone: the Gmail app doesn't take over web links, and Gmail in a phone browser ignores the part of the address that names the message. So each subject in the digest links to your own n8n instead:
+
+1. When the digest is built, every email in it gets a **random 48-character token**, stored with its Gmail message ID and an expiry date in an n8n data table called `Digestinator read links`. The workflow creates the table on its first run.
+2. Tapping a subject opens `https://<your n8n>/webhook/digestinator-read?t=<token>`. The *Read link* webhook looks the token up, fetches that one email from Gmail and returns it as a plain page that fits a phone screen, with an "Open in Gmail" link at the top.
+
+**What it needs.** The workflow must be **published** (webhooks only run then), and your n8n must be reachable over **HTTPS** from wherever you read the digest. If your n8n runs only on your laptop, the links work on that laptop; on a phone they won't open, and the small "Gmail" link next to each subject is your fallback. Don't open n8n up to the internet just for this; use a VPN such as Tailscale, or set `digest.readLinks` to `false` to go back to Gmail links. The link address is worked out from your instance's webhook URL; if it comes out wrong (behind some proxies), set `digest.readLinkUrl` to your *Read link* webhook's production URL.
+
+**Security.**
+- Tokens are random and unguessable, and expire after `digest.readLinkDays` (30). Expired tokens are deleted on the next run. A link only ever opens the one email it was made for, and only emails that appeared in a digest have one.
+- **Anyone with a read link can read that email until it expires.** Treat the digest like the emails in it, and don't forward it.
+- The page is built from untrusted email HTML, so scripts, frames, forms and event handlers are stripped, and the page's own Content-Security-Policy blocks scripts anyway. n8n also serves webhook pages in a sandbox, apart from n8n's own pages and cookies.
+- The page sends no referrer, so the token never reaches the sites the newsletter links to. Link previewers and bots are turned away.
+- **Images load straight from the sender's servers**, as they would in a mail app without an image proxy. The sender can see that, and when, you opened the email, and your IP address.
 
 ## Config reference
 
@@ -170,13 +189,16 @@ Each workflow's Config holds only the keys it reads: the audit has no `digest` s
 | `digest.markAsRead` | `true` | Mark digested mail as read. |
 | `digest.dryRun` | `true` | Preview mode: send the digest but change nothing in the mailbox. |
 | `digest.gmailAccount` | `0` | Which signed-in Google account the "open in Gmail" links open, by number: `0` is the first account signed in to your browser, `1` the second, and so on (the number in `mail.google.com/mail/u/N/`). Change it if the links open the wrong account. |
+| `digest.readLinks` | `true` | Subjects open the email through the *Read link* webhook (works on phones). `false`: plain Gmail links only. |
+| `digest.readLinkDays` | `30` | How long read links work. |
+| `digest.readLinkUrl` | `""` | Empty: worked out from your n8n's webhook URL. Set it to the *Read link* webhook's production URL if the links point to the wrong address. |
 | `digest.footer` | `That's today's inbox Digestinated. I'll be back` | Sign-off line. |
 
 ## Privacy
 
 - Gmail data is processed in **your** n8n instance. Nothing goes to the author.
 - **Audit:** for classification, OpenRouter (and the provider it routes to) receives each sender's **display name, domain and up to 3 recent subject lines**. No message bodies, no addresses of yours, no unsubscribe links.
-- **Digest:** the classifier gets the same sender details, and the summariser receives each digested email's **sender name, subject and a plain-text excerpt of up to `digest.charsPerEmail` characters** (1,500 by default), with links removed. Lower the limit to send less. Emails in the Other section are not summarised by default, so their bodies are never sent. Mail that isn't a newsletter (no `List-Unsubscribe` header) is never sent anywhere.
+- **Digest:** the classifier gets the same sender details, and the summariser receives each digested email's **sender name, subject and a plain-text excerpt of up to `digest.charsPerEmail` characters** (1,500 by default), with links removed. Lower the limit to send less. Emails in the Other section are not summarised by default, so their bodies are never sent. When you open a read link, the email is fetched from Gmail by your own n8n and shown to you; it goes nowhere else, but its images load from the sender's servers. Mail that isn't a newsletter (no `List-Unsubscribe` header) is never sent anywhere.
 - The CSV contains unsubscribe links, which often include a token that identifies you. Don't share real reports or screenshots of them. Everything in this repo uses dummy data.
 - Full policy: [PRIVACY.md](PRIVACY.md).
 
@@ -193,6 +215,7 @@ Each workflow's Config holds only the keys it reads: the audit has no `digest` s
 - **Rules, not a model, for suggestions.** The suggestions are deterministic and editable, so you can see exactly why a sender got its label.
 - **One Config node per workflow, no shared sub-workflow.** Workflow IDs change on import, which would break forks. Both Config nodes follow the same shape, so settings shared by both (time zone, models, excluded senders) can be copied across.
 - **Send first, tidy second.** The digest never archives or marks anything as read until Gmail has accepted the digest email, and it only touches the messages that appear in it.
+- **Read links instead of Gmail links.** Gmail can't link to one email on a phone, so the workflow serves the email itself, behind a random expiring token in an n8n data table. No secret to configure: the token is the only key, and it opens one email.
 - **The models never see message IDs.** Each email is given a short reference (`e1`, `e2`) for the summariser; summaries are matched back by reference, and only known references are accepted. Links are built from Gmail's IDs in the workflow's own data.
 - **CSV, not XLSX.** n8n's spreadsheet export writes plain values without formulas or styling, so the workflow computes every total itself and ships a CSV that opens anywhere.
 
@@ -246,7 +269,9 @@ Environment=GENERIC_TIMEZONE=Europe/London
 - **Digest: the same newsletter keeps coming back:** preview mode is still on (`digest.dryRun`), or `digest.archive` is off and nothing marks it processed. Check for the `Digested` label on the message.
 - **Digest: too much lands in Other newsletters:** use clearer label names, add descriptions in `digest.categories`, or create a label for the kind of mail that keeps landing there.
 - **Digest: a sender keeps being left in the inbox:** check the "Left in your inbox" list at the bottom of the digest. If it is a newsletter you want digested, a Gmail filter that applies one of your labels fixes it for good: the digest always trusts an existing label.
-- **Digest: links open a Gmail error page:** the links open account number `digest.gmailAccount` (default `0`) in your browser. If you are signed in to several Google accounts, set it to the number your inbox shows in its address bar (`/mail/u/1/` means `1`).
+- **Digest: a read link says "This link has expired":** it is older than `digest.readLinkDays`. Use the "Gmail" link beside it.
+- **Digest: read links don't open at all (can't connect or 404):** publish the workflow so the webhook is live, and check your n8n is reachable from that device over HTTPS. Set `digest.readLinkUrl` if the address in the links is wrong.
+- **Digest: the "Gmail" links open a Gmail error page:** the links open account number `digest.gmailAccount` (default `0`) in your browser. If you are signed in to several Google accounts, set it to the number your inbox shows in its address bar (`/mail/u/1/` means `1`).
 - **No report arrived:** check the n8n execution. The report comes from your own address, so look in *Sent* or *All Mail* if a filter moved it.
 
 ## Licence

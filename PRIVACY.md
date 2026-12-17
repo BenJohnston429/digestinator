@@ -27,6 +27,8 @@ Digestinator never unsubscribes you from anything, never deletes messages, and n
 
 - **Your n8n instance:** processing happens here. OAuth tokens are stored in your n8n credential store.
 - **OpenRouter and the model providers it routes to:** the models you configure receive data through your own OpenRouter account, and their privacy terms apply to it. The audit sends each sender's display name, domain and up to 3 recent subject lines. The digest sends the same for senders it needs to classify, plus each digested email's sender name, subject and a plain-text excerpt of its body (1,500 characters by default, set by `digest.charsPerEmail`, with links removed). Newsletters in the Other section are listed without a summary by default (`digest.summariseOther`), so their bodies are not sent.
+
+**Read links.** The digest stores a random token, the Gmail message ID and an expiry date for each email it lists, in a data table in your own n8n. Opening a read link makes your n8n fetch that one email from Gmail and show it to you. Anyone with the link can open that email until the token expires (30 days by default), so don't forward your digest. Images in the email load directly from the sender's servers, which can tell the sender that you opened it and from which IP address.
 - **Nowhere else.** No data is sent to the author or to any analytics service.
 
 ## Google API Services User Data Policy
