@@ -160,6 +160,8 @@ Everything personal or tunable lives in the **Config** node (a JSON object). [`c
 | `audit.topInEmail` | `10` | Senders shown in the email body. |
 | `audit.readingMinutesPerEmail` | `2` | Used for the "hours of reading a week" estimate. |
 | `audit.roast` | `true` | Adds a short, friendly roast under the headline when the numbers are high (100+ senders, hours of reading a day, mostly unread), and "You are never going to read all this" to the subject when it's bad. A tidy inbox gets a compliment instead. Set `false` for a plain report. The lines come from fixed rules on the counts, not from a model. |
+| `audit.roastLines` | `4` | The most roast lines to show (1 to 5). |
+| `audit.roastOrder` | all five | Which roast lines to show, in order: `reading` (hours a day), `senders` (100+ senders), `topSender` (your busiest sender), `unread` (70%+ unread), `selling` (20+ senders suggested for unsubscribe). Leave a key out to drop that line. A line only appears when its threshold is met. |
 | `audit.reportSubjectPrefix` | `Digestinator audit` | Report subject prefix. Also excluded from the scan so reports never count themselves. |
 | `audit.types` | 8 Types | Sender Types and the description the classifier sees for each. |
 | `audit.recommendations` | 6 actions | Order of rows in the impact table. |

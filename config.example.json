@@ -16,6 +16,8 @@
     "topInEmail": 10,
     "readingMinutesPerEmail": 2,
     "roast": true,
+    "roastLines": 4,
+    "roastOrder": ["reading", "senders", "topSender", "unread", "selling"],
     "reportSubjectPrefix": "Digestinator audit",
     "outputFormat": "csv",
     "types": {
