@@ -123,7 +123,7 @@
     "archive": true,
     "markAsRead": true,
     "dryRun": true,
-    "gmailAccount": "",
+    "gmailAccount": 0,
     "footer": "That's today's inbox Digestinated. I'll be back"
   }
 }

@@ -169,7 +169,7 @@ Each workflow's Config holds only the keys it reads: the audit has no `digest` s
 | `digest.archive` | `true` | Remove digested mail from the inbox. |
 | `digest.markAsRead` | `true` | Mark digested mail as read. |
 | `digest.dryRun` | `true` | Preview mode: send the digest but change nothing in the mailbox. |
-| `digest.gmailAccount` | `""` | Account used in the "open in Gmail" links. Empty means the connected address; set it if links open the wrong account in a browser signed in to several. |
+| `digest.gmailAccount` | `0` | Which signed-in Google account the "open in Gmail" links open, by number: `0` is the first account signed in to your browser, `1` the second, and so on (the number in `mail.google.com/mail/u/N/`). Change it if the links open the wrong account. |
 | `digest.footer` | `That's today's inbox Digestinated. I'll be back` | Sign-off line. |
 
 ## Privacy
@@ -245,7 +245,8 @@ Environment=GENERIC_TIMEZONE=Europe/London
 - **Digest: a run failed at *Send digest* with a 403 quota error:** Gmail's per-minute quota ran out after reading the messages. Nothing was changed, and the next run retries. If it keeps happening, lower `digest.fetchPerSecond` or `digest.maxEmailsPerRun`.
 - **Digest: the same newsletter keeps coming back:** preview mode is still on (`digest.dryRun`), or `digest.archive` is off and nothing marks it processed. Check for the `Digested` label on the message.
 - **Digest: too much lands in Other newsletters:** use clearer label names, add descriptions in `digest.categories`, or create a label for the kind of mail that keeps landing there.
-- **Digest: a sender keeps being left in the inbox:** check the "Left in your inbox" list at the bottom of the digest. If it is a newsletter you want digested, a Gmail filter that applies one of your labels fixes it for good: the digest always trusts an existing label. Senders Jev keeps missing can be handled with a Gmail filter that applies the category label; the digest trusts existing labels.
+- **Digest: a sender keeps being left in the inbox:** check the "Left in your inbox" list at the bottom of the digest. If it is a newsletter you want digested, a Gmail filter that applies one of your labels fixes it for good: the digest always trusts an existing label.
+- **Digest: links open a Gmail error page:** the links open account number `digest.gmailAccount` (default `0`) in your browser. If you are signed in to several Google accounts, set it to the number your inbox shows in its address bar (`/mail/u/1/` means `1`).
 - **No report arrived:** check the n8n execution. The report comes from your own address, so look in *Sent* or *All Mail* if a filter moved it.
 
 ## Licence
